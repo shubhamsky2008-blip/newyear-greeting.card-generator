@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New Year Greeting Generator</title>
+<meta name="description" content="Free New Year 2027 greeting card maker: add your photos and message, then download the card.">
+<meta name="claude:search" content="A New Year greeting card maker. Add two photos, which melt together as the card background, edit the heading, message and signature, choose a colour theme and download a 1080 by 1920 PNG. Dark luxury style with crystal lettering.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Great+Vibes&family=Mukta:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef1f7;--panel:#fff;--ink:#101a33;--line:#c9d0e0;--gold:#8a6a1f;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#070c1a;--panel:#111a31;--ink:#e8edf9;--line:#2b3758;--gold:#e5c274;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#070c1a;--panel:#111a31;--ink:#e8edf9;--line:#2b3758;--gold:#e5c274;color-scheme:dark}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Mukta,system-ui,sans-serif}
+main{max-width:920px;margin:auto;padding:16px;display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start}
+h1{width:100%;margin:0;font:400 2.2rem "Great Vibes",cursive;color:var(--gold)}
+.preview{flex:1 1 300px;max-width:420px;margin:auto}
+canvas{width:100%;height:auto;border-radius:12px;display:block}
+.controls{flex:1 1 300px;background:var(--panel);padding:16px;border-radius:12px}
+label{display:block;margin-bottom:12px;font-weight:600}
+input,textarea,select{width:100%;margin-top:4px;padding:8px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+input[type=range]{padding:0}
+button{width:100%;padding:12px;font:600 1rem Mukta,sans-serif;background:#d8b25a;color:#101a33;border:0;border-radius:8px;cursor:pointer}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+p{margin:8px 0 0;font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<h1>New Year Greeting Generator</h1>
+<div class="preview"><canvas id="card" width="1080" height="1920" role="img" aria-label="Greeting card preview"></canvas></div>
+<div class="controls">
+<label>Your photo (stays until you change it)<input type="file" accept="image/*" id="host"></label>
+<label>Recipient photo<input type="file" accept="image/*" id="guest"></label>
+<label>Headline<input id="headline" value="HAPPY NEW YEAR" maxlength="30"></label>
+<label>Year<input id="year" value="2027" maxlength="6"></label>
+<label>Message<textarea id="message" rows="3" maxlength="160">May 2027 bring you health, happiness and endless blessings!</textarea></label>
+<label>Signature<input id="sign" value="With love, Shubham" maxlength="40"></label>
+<label>Theme<select id="theme"><option value="navy">Midnight gold</option><option value="black">Black champagne</option><option value="plum">Royal plum</option></select></label>
+<label>Photo dimming<input type="range" id="dim" min="0" max="60" value="25"></label>
+<button id="save">Download PNG</button>
+<p id="status" role="status"></p>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id),cv=$('card'),ctx=cv.getContext('2d'),W=1080,H=1920;
+const themes={navy:['5,12,32','#f0cf7e'],black:['8,7,6','#e8c98a'],plum:['28,8,38','#ffd08a']};
+const photos={host:null,guest:null},fields=['headline','year','message','sign','theme','dim'];
+const layer=(w,h)=>Object.assign(document.createElement('canvas'),{width:Math.max(1,Math.round(w)),height:Math.max(1,Math.round(h))});
+
+/* soft edge fades: t,b,l,r are pixel widths */
+function feather(img,w,h,{t=0,b=0,l=0,r=0}){
+  const c=layer(w,h),x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);
+  x.globalCompositeOperation='destination-in';
+  const fade=(x0,y0,x1,y1)=>{const g=x.createLinearGradient(x0,y0,x1,y1);
+    for(let i=0;i<=10;i++){const p=i/10;g.addColorStop(p,`rgba(0,0,0,${p*p*(3-2*p)})`)}
+    x.fillStyle=g;x.fillRect(0,0,c.width,c.height)};
+  if(t)fade(0,0,0,t);if(b)fade(0,c.height,0,c.height-b);
+  if(l)fade(0,0,l,0);if(r)fade(c.width,0,c.width-r,0);
+  return c;
+}
+function backdrop(img,x,y,w,h){ /* blurred fill, works without ctx.filter */
+  const s=layer(36,36*h/w),k=Math.max(s.width/img.width,s.height/img.height);
+  s.getContext('2d').drawImage(img,(s.width-img.width*k)/2,(s.height-img.height*k)/2,img.width*k,img.height*k);
+  ctx.drawImage(s,x,y,w,h);
+}
+/* each photo keeps its full frame and ratio; only its soft edges overlap the other */
+function drawPhotos(){
+  const list=[photos.host,photos.guest].filter(Boolean);
+  if(!list.length)return;
+  list.forEach((im,i)=>{const h=H/list.length;i?ctx.drawImage(feather(backdropCopy(im,W,h+200),W,h+200,{t:400}),0,i*h-200):backdrop(im,0,0,W,H)});
+  if(list.length==1){const a=list[0],k=Math.min(W/a.width,H/a.height),w=a.width*k,h=a.height*k;
+    ctx.drawImage(feather(a,w,h,{t:60,b:60,l:40,r:40}),(W-w)/2,(H-h)/2);return}
+  const [a,b]=list,ra=a.width/a.height,rb=b.width/b.height;
+  if((ra+rb)/2<.9){ /* portraits: side by side */
+    const o=220,h=Math.min(1500,(W+o)/(ra+rb)),wa=h*ra,wb=h*rb,x=(W-(wa+wb-o))/2,y=(H-h)*.68;
+    ctx.drawImage(feather(a,wa,h,{t:110,b:110,l:30}),x,y);
+    ctx.drawImage(feather(b,wb,h,{t:110,b:110,l:o,r:30}),x+wa-o,y);
+  }else{ /* landscape or square: stacked */
+    const o=240;let w=W,ha=w/ra,hb=w/rb;
+    if(ha+hb-o>H){w*=(H-o)/(ha+hb-o);ha=w/ra;hb=w/rb}
+    const x=(W-w)/2,y=Math.max(0,(H-(ha+hb-o))*.75);
+    ctx.drawImage(feather(a,w,ha,{t:100,l:x?60:0,r:x?60:0}),x,y);
+    ctx.drawImage(feather(b,w,hb,{t:o,b:80,l:x?60:0,r:x?60:0}),x,y+ha-o);
+  }
+}
+function backdropCopy(img,w,h){const s=layer(36,36*h/w),k=Math.max(s.width/img.width,s.height/img.height);
+  s.getContext('2d').drawImage(img,(s.width-img.width*k)/2,(s.height-img.height*k)/2,img.width*k,img.height*k);return s}
+
+let seed=1;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+function glow(x,y,r,color,a){const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,'transparent');
+  ctx.globalAlpha=a;ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);ctx.globalAlpha=1}
+function star(x,y,r){ctx.fillStyle='#fff';ctx.beginPath();
+  for(let i=0;i<8;i++){const q=i%2?r*.12:r,an=i*Math.PI/4;ctx.lineTo(x+Math.cos(an)*q,y+Math.sin(an)*q)}ctx.fill();glow(x,y,r,'#bfe0ff',.6)}
+function crystal(text,y,size){
+  const c=layer(W,size*1.45),x=c.getContext('2d'),font=s=>`${s}px Anton, Impact, sans-serif`;
+  x.font=font(size);const fit=Math.min(size,size*980/x.measureText(text).width);
+  x.font=font(fit);x.textAlign='center';x.textBaseline='middle';
+  const my=c.height/2,g=x.createLinearGradient(0,my-fit/2,0,my+fit/2);
+  [[0,'#fff'],[.3,'#9fc3e8'],[.5,'#38577f'],[.55,'#e9f6ff'],[1,'#7f9fc6']].forEach(s=>g.addColorStop(...s));
+  x.fillStyle=g;x.fillText(text,W/2,my);
+  x.globalCompositeOperation='source-atop';
+  for(let i=0;i<420;i++){const px=rnd()*W,py=my+(rnd()-.5)*fit,d=fit*.22;
+    x.fillStyle=['rgba(255,255,255,.55)','rgba(170,215,255,.4)','rgba(14,35,70,.35)'][i%3];
+    x.beginPath();x.moveTo(px,py);x.lineTo(px+(rnd()-.5)*d*2,py+rnd()*d);x.lineTo(px+(rnd()-.5)*d*2,py-rnd()*d);x.fill()}
+  x.globalCompositeOperation='source-over';x.strokeStyle='#f2f9ff';x.lineWidth=3;x.strokeText(text,W/2,my);
+  ctx.save();ctx.shadowColor='rgba(0,5,20,.9)';ctx.shadowBlur=30;ctx.shadowOffsetY=10;ctx.drawImage(c,0,y-my);ctx.restore();
+}
+function lines(text,max){const out=[];let l='';for(const w of text.split(/\s+/)){const t=l?l+' '+w:w;
+  if(l&&ctx.measureText(t).width>max){out.push(l);l=w}else l=t}out.push(l);return out}
+function flute(x,y,tilt){ctx.save();ctx.translate(x,y);ctx.rotate(tilt);ctx.strokeStyle='rgba(255,240,205,.9)';ctx.lineWidth=3;
+  ctx.fillStyle='rgba(240,200,100,.6)';ctx.beginPath();ctx.moveTo(-24,-80);ctx.quadraticCurveTo(-22,0,0,8);ctx.quadraticCurveTo(22,0,24,-80);ctx.fill();
+  ctx.beginPath();ctx.moveTo(-27,-118);ctx.quadraticCurveTo(-28,-5,0,8);ctx.quadraticCurveTo(28,-5,27,-118);ctx.moveTo(0,8);ctx.lineTo(0,78);ctx.moveTo(-26,82);ctx.lineTo(26,82);ctx.stroke();ctx.restore()}
+
+function draw(){
+  const [rgb,gold]=themes[$('theme').value];seed=7;
+  ctx.fillStyle=`rgb(${rgb})`;ctx.fillRect(0,0,W,H);
+  drawPhotos();
+  ctx.fillStyle=`rgba(${rgb},${$('dim').value/100})`;ctx.fillRect(0,0,W,H);
+  const g=ctx.createLinearGradient(0,0,0,H);
+  [[0,.82],[.27,.45],[.4,0],[.68,0],[.82,.6],[1,.92]].forEach(([p,a])=>g.addColorStop(p,`rgba(${rgb},${a})`));
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  glow(0,0,500,'#3d7bd9',.25);glow(W,1500,500,gold,.22);glow(0,1750,450,gold,.25);
+  for(let i=0;i<70;i++){const side=rnd()<.5,x=side?rnd()*140:W-rnd()*140,y=rnd()*H;glow(x,y,8+rnd()*28,gold,.3+rnd()*.5)}
+  ctx.fillStyle=gold;for(let i=0;i<160;i++){ctx.save();ctx.translate(rnd()*W,1780+rnd()*140);ctx.rotate(rnd()*6);ctx.fillRect(0,0,4+rnd()*12,3);ctx.restore()}
+
+  const words=$('headline').value.trim().toUpperCase().split(/\s+/);
+  const rows=words.length>2?[words[0],words.slice(1).join(' ')]:words;
+  if(rows.length>1){crystal(rows[0],140,220);crystal(rows.slice(1).join(' '),315,150)}else crystal(rows[0],230,200);
+  crystal($('year').value,520,260);
+  [[110,120],[945,250],[180,440],[880,620]].forEach(([x,y])=>star(x,y,34));
+
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.shadowColor='#000';ctx.shadowBlur=18;
+  let size=64,msg;do{ctx.font=`${size}px "Great Vibes", Mukta, cursive`;msg=lines($('message').value,900);size-=4}while(msg.length>3&&size>30);
+  ctx.fillStyle='#ffe9b8';msg.forEach((l,i)=>ctx.fillText(l,W/2,1600-(msg.length-1-i)*(size+18),980));
+  ctx.font='600 36px Mukta, sans-serif';ctx.fillStyle='#fff';ctx.fillText($('sign').value,W/2,1670,900);
+  ctx.shadowBlur=0;
+  flute(505,1825,.22);flute(575,1825,-.22);star(540,1717,14);
+}
+
+/* saving: text in localStorage, photos in IndexedDB */
+const db=new Promise(res=>{try{const r=indexedDB.open('greeting',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
+const load=blob=>new Promise((res,rej)=>{const i=new Image,u=URL.createObjectURL(blob);i.onload=()=>res(i);i.onerror=rej;i.src=u});
+for(const key of ['host','guest']){
+  $(key).onchange=async e=>{const f=e.target.files[0];if(!f)return;
+    try{photos[key]=await load(f);$('status').textContent='';draw();(await db)?.transaction('p','readwrite').objectStore('p').put(f,key)}
+    catch(err){$('status').textContent='This photo could not be opened. Try a JPG or PNG.'}};
+  db.then(d=>{if(!d)return;const r=d.transaction('p').objectStore('p').get(key);
+    r.onsuccess=async()=>{if(r.result&&!photos[key]){photos[key]=await load(r.result);draw()}}});
+}
+for(const f of fields){try{const v=localStorage.getItem('g_'+f);if(v!==null)$(f).value=v}catch(e){}
+  $(f).oninput=()=>{try{localStorage.setItem('g_'+f,$(f).value)}catch(e){}draw()}}
+$('save').onclick=()=>cv.toBlob(async blob=>{
+  const name='new-year-greeting.png';
+  try{
+    const d=window.claude?.use?await window.claude.use('downloads'):null;
+    if(d)await d.save({filename:name,data:blob});
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click()}
+  }catch(e){$('status').textContent='The download did not finish. Press Download PNG to try again.'}
+},'image/png');
+draw();
+Promise.all(['100px Anton','60px "Great Vibes"','600 36px Mukta'].map(f=>document.fonts.load(f))).then(draw,draw);
+</script>
+</body>
+</html>
