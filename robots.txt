@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://newyear-greeting-card-generator.netlify.app/sitemap.xml
